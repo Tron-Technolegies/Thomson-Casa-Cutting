@@ -1,11 +1,23 @@
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, {
+  useState,
+  useMemo,
+  useEffect,
+} from "react";
+
 import {
   FiEye,
   FiEdit2,
   FiChevronLeft,
   FiChevronRight,
 } from "react-icons/fi";
+
+import SortDropdown from "../common/SortDropdown";
+
+import {
+  sortRecords,
+  getAvailableSortFields,
+} from "../../utils/sortUtils";
 
 // Existing order status badges
 const getStatusBadge = (status = "") => {
@@ -49,27 +61,69 @@ export default function OrdersTable({
   hideActions = false,
 }) {
   const [currentPage, setCurrentPage] = useState(1);
+
+  // Common sorting
+  const [sortBy, setSortBy] = useState("az");
+
   const rowsPerPage = 10;
 
+  // Sorting field configuration
+  const sortingConfig = {
+    nameKeys: ["customer"],
+    dateKeys: [
+      "created_at",
+      "order_date",
+      "date",
+      "delivery_date",
+    ],
+    amountKeys: [],
+    idKeys: ["id"],
+  };
+
   // Keep existing search and tab filtering
-  const filteredOrders = useMemo(() => {
+  const matchingOrders = useMemo(() => {
+    const query = String(search || "")
+      .trim()
+      .toLowerCase();
+
     return orders.filter((order) => {
       const matchesSearch =
+        !query ||
         (order.id &&
           String(order.id)
             .toLowerCase()
-            .includes(search.toLowerCase())) ||
+            .includes(query)) ||
         (order.customer &&
           String(order.customer)
             .toLowerCase()
-            .includes(search.toLowerCase()));
+            .includes(query));
 
       const matchesTab =
-        activeTab === "All" || order.status === activeTab;
+        activeTab === "All" ||
+        order.status === activeTab;
 
       return matchesSearch && matchesTab;
     });
   }, [orders, search, activeTab]);
+
+  // Check available sort fields
+  const availableSort = useMemo(
+    () =>
+      getAvailableSortFields(
+        matchingOrders,
+        sortingConfig
+      ),
+    [matchingOrders]
+  );
+
+  // Sort AFTER filtering, BEFORE pagination
+  const filteredOrders = useMemo(() => {
+    return sortRecords(
+      matchingOrders,
+      sortBy,
+      sortingConfig
+    );
+  }, [matchingOrders, sortBy]);
 
   const totalPages = Math.ceil(
     filteredOrders.length / rowsPerPage
@@ -88,11 +142,17 @@ export default function OrdersTable({
     startIndex + rowsPerPage
   );
 
-  // Reset pagination when filters change
+  // Reset pagination when filters or sorting change
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, activeTab, orders.length]);
+  }, [
+    search,
+    activeTab,
+    sortBy,
+    orders.length,
+  ]);
 
+  // Existing action visibility
   const showActions = !hideActions;
 
   const handleOrderClick = (order) => {
@@ -130,7 +190,31 @@ export default function OrdersTable({
   return (
     <div className="w-full min-w-0 bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
 
-      {/* MOBILE: Card layout */}
+      {/* SORTING HEADER */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 sm:px-6 border-b border-gray-100">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-semibold text-gray-900">
+            Order Records
+          </h2>
+
+          <p className="text-xs sm:text-sm text-gray-500 mt-1">
+            Showing {filteredOrders.length} of{" "}
+            {orders.length} orders
+          </p>
+        </div>
+
+        <SortDropdown
+          value={sortBy}
+          onChange={(value) => {
+            setSortBy(value);
+            setCurrentPage(1);
+          }}
+          allowDate={availableSort.allowDate}
+          allowAmount={false}
+        />
+      </div>
+
+      {/* MOBILE: CARD LAYOUT */}
       <div className="block md:hidden divide-y divide-gray-100">
         {paginatedOrders.length > 0 ? (
           paginatedOrders.map((order, index) => (
@@ -143,12 +227,13 @@ export default function OrdersTable({
                   : ""
               }`}
             >
-              {/* Order ID and status */}
+              {/* ORDER ID AND STATUS */}
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs text-gray-400 mb-1">
                     Order
                   </p>
+
                   <p className="font-semibold text-gray-900 text-sm break-words">
                     {order.id}
                   </p>
@@ -159,12 +244,13 @@ export default function OrdersTable({
                 </div>
               </div>
 
-              {/* Customer and order details */}
+              {/* CUSTOMER AND ORDER DETAILS */}
               <div className="grid grid-cols-2 gap-x-3 gap-y-4">
                 <div className="col-span-2 min-w-0">
                   <p className="text-xs text-gray-400 mb-1">
                     Customer
                   </p>
+
                   <p className="text-sm font-medium text-gray-800 break-words">
                     {order.customer || "—"}
                   </p>
@@ -174,6 +260,7 @@ export default function OrdersTable({
                   <p className="text-xs text-gray-400 mb-1">
                     Type
                   </p>
+
                   <p className="text-sm text-gray-700 break-words">
                     {order.type || "—"}
                   </p>
@@ -183,13 +270,14 @@ export default function OrdersTable({
                   <p className="text-xs text-gray-400 mb-1">
                     Weight
                   </p>
+
                   <p className="text-sm text-gray-700 font-medium break-words">
                     {order.weight ?? "—"}
                   </p>
                 </div>
               </div>
 
-              {/* Optional action for other pages */}
+              {/* OPTIONAL ACTION */}
               {showActions && (
                 <div className="flex justify-end border-t border-gray-100 pt-3">
                   {actionButton(order)}
@@ -204,11 +292,13 @@ export default function OrdersTable({
         )}
       </div>
 
-      {/* TABLET / DESKTOP: Table layout */}
+      {/* TABLET / DESKTOP TABLE */}
       <div className="hidden md:block w-full overflow-x-auto">
         <table className="w-full min-w-[680px] text-left border-collapse">
+
           <thead>
             <tr className="border-b border-gray-100 text-xs text-gray-500 font-semibold uppercase tracking-wider">
+
               <th className="px-4 lg:px-6 py-4">
                 Order
               </th>
@@ -234,6 +324,7 @@ export default function OrdersTable({
                   Action
                 </th>
               )}
+
             </tr>
           </thead>
 
@@ -249,6 +340,7 @@ export default function OrdersTable({
                       : "hover:bg-gray-50/30"
                   }`}
                 >
+
                   <td className="px-4 lg:px-6 py-4 font-medium text-gray-900 whitespace-nowrap">
                     {order.id}
                   </td>
@@ -281,6 +373,7 @@ export default function OrdersTable({
                       </div>
                     </td>
                   )}
+
                 </tr>
               ))
             ) : (
@@ -297,7 +390,7 @@ export default function OrdersTable({
         </table>
       </div>
 
-      {/* PAGINATION */}
+      {/* EXISTING PAGINATION */}
       {totalPages > 1 && (
         <div className="px-4 sm:px-6 py-4 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
 
@@ -321,11 +414,15 @@ export default function OrdersTable({
           </span>
 
           <div className="flex items-center justify-center sm:justify-end gap-2 min-w-0">
+
+            {/* PREVIOUS */}
             <button
               type="button"
               aria-label="Previous page"
               onClick={() =>
-                setCurrentPage((p) => Math.max(1, p - 1))
+                setCurrentPage((page) =>
+                  Math.max(1, page - 1)
+                )
               }
               disabled={safeCurrentPage === 1}
               className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-40 transition-colors shrink-0"
@@ -333,7 +430,7 @@ export default function OrdersTable({
               <FiChevronLeft className="text-gray-600" />
             </button>
 
-            {/* Page numbers scroll horizontally on small screens */}
+            {/* PAGE NUMBERS */}
             <div className="flex items-center gap-1 overflow-x-auto max-w-[190px] sm:max-w-[260px] lg:max-w-[400px] py-1">
               {Array.from(
                 { length: totalPages },
@@ -360,12 +457,13 @@ export default function OrdersTable({
               ))}
             </div>
 
+            {/* NEXT */}
             <button
               type="button"
               aria-label="Next page"
               onClick={() =>
-                setCurrentPage((p) =>
-                  Math.min(totalPages, p + 1)
+                setCurrentPage((page) =>
+                  Math.min(totalPages, page + 1)
                 )
               }
               disabled={safeCurrentPage === totalPages}
